@@ -147,7 +147,7 @@ public class ErrorAnalyzer extends ListenerAdapter {
                 break;
             }
 
-            if (error.toLowerCase().contains(issue.toLowerCase())) {
+            if (containsIssue(error.toLowerCase(), issue.toLowerCase())) {
                 String title = BotHelpers.trim(issue, MessageEmbed.TITLE_MAX_LENGTH);
 
                 if (MessageHelper.similarFieldExists(embedBuilder.getFields(), title)) {
@@ -164,5 +164,22 @@ public class ErrorAnalyzer extends ListenerAdapter {
             MessageHelper.truncateFields(embedBuilder);
             event.getMessage().replyEmbeds(embedBuilder.build()).queue();
         }
+    }
+
+    /**
+     * Checks if the text contains the issue key, without matching a numeric key
+     * as a prefix of a longer number (e.g. "code-1" inside "code-13").
+     */
+    private static boolean containsIssue(String text, String key) {
+        boolean endsWithDigit = !key.isEmpty() && Character.isDigit(key.charAt(key.length() - 1));
+        int index = text.indexOf(key);
+        while (index >= 0) {
+            int end = index + key.length();
+            if (!endsWithDigit || end >= text.length() || !Character.isDigit(text.charAt(end))) {
+                return true;
+            }
+            index = text.indexOf(key, index + 1);
+        }
+        return false;
     }
 }
