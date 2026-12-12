@@ -25,36 +25,34 @@
 
 package net.mccompanion.discordbot.listeners;
 
-import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.mccompanion.discordbot.MCCBot;
-import net.mccompanion.discordbot.util.BotColors;
 import net.mccompanion.discordbot.util.FeaturedServers;
+import net.mccompanion.discordbot.util.PropertiesManager;
 import org.jetbrains.annotations.NotNull;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import pw.chew.chewbotcca.util.RestClient;
 
-import java.time.OffsetDateTime;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class StartListener extends ListenerAdapter {
     public static final String FEATURED_SERVERS_URL =
             "https://api.mccompanion.net/api/featured-servers";
-    public static final String CHANNEL_ID = "1484678070030827560";
+    public static final String SERVER_PAGE_URL = "https://mccompanion.net/servers/";
 
     private static final AtomicBoolean SCHEDULE_STARTED = new AtomicBoolean(false);
 
-    private List<FeaturedServers> servers = new ArrayList<>();
-    private volatile String cachedMessageId = null;
-    private final AtomicInteger currentServer = new AtomicInteger(0);
+    private volatile List<FeaturedServers> servers = new ArrayList<>();
 
     @Override
     public void onReady(@NotNull ReadyEvent event) {
@@ -62,7 +60,7 @@ public class StartListener extends ListenerAdapter {
             return;
         }
 
-        var channel = event.getJDA().getTextChannelById(CHANNEL_ID);
+        TextChannel channel = event.getJDA().getTextChannelById(PropertiesManager.getServerOfTheDayChannel());
         if (channel == null) {
             System.err.println("Channel not found!");
             return;
@@ -74,75 +72,58 @@ public class StartListener extends ListenerAdapter {
             return;
         }
 
-        try {
-            List<FeaturedServers> fetched = fetchFeaturedServers();
-            if (fetched.isEmpty()) {
-                System.err.println("No servers found in json");
-                return;
-            }
-            this.servers = fetched;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return;
-        }
+        long now = System.currentTimeMillis();
+        long nextMidnight = LocalDate.now(ZoneOffset.UTC).plusDays(1)
+                .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
 
-        try {
-            List<Message> history = channel.getHistory().retrievePast(50).complete();
-            Message botMsg = history.stream()
-                    .filter(m -> m.getAuthor().isBot() && m.getEmbeds().size() > 0)
-                    .findFirst()
-                    .orElse(null);
-            if (botMsg != null) {
-                cachedMessageId = botMsg.getId();
-            }
-        } catch (Exception ignored) {
-        }
+        executor.execute(() -> post(channel));
+        executor.scheduleAtFixedRate(
+                () -> post(channel),
+                nextMidnight - now,
+                TimeUnit.DAYS.toMillis(1),
+                TimeUnit.MILLISECONDS
+        );
+    }
 
-        executor.scheduleAtFixedRate(() -> {
+    private void post(TextChannel channel) {
+        try {
             try {
-                List<FeaturedServers> local = this.servers;
-                if (local == null || local.isEmpty()) return;
-
-                int idx = Math.floorMod(currentServer.getAndIncrement(), local.size());
-                FeaturedServers s = local.get(idx);
-
-                var eb = new EmbedBuilder()
-                        .setTitle("🌟 Server of the Day: " + s.name(), s.websiteUrl())
-                        .setDescription(String.format(
-                                """
-                                        **%s**  
-                                        %s
-                                        
-                                        🌐 **[Website](%s)**  
-                                        """,
-                                s.name(),
-                                s.description(),
-                                s.websiteUrl() != null ? s.websiteUrl() : " "
-                        ))
-                        .addField("IP / Port", String.format("```%s:%s```", s.address(), s.port()), false)
-                        .setColor(BotColors.SUCCESS.getColor())
-                        .setTimestamp(OffsetDateTime.now())
-                        .setFooter("Featured daily • NetherDev", null);
-
-                if (s.iconUrl() != null && !s.iconUrl().isBlank()) {
-                    eb.setThumbnail(s.iconUrl());
-                }
-
-                if (cachedMessageId != null) {
-                    channel.retrieveMessageById(cachedMessageId).queue(
-                            msg -> msg.editMessageEmbeds(eb.build()).queue(null, Throwable::printStackTrace),
-                            failure -> {
-                                failure.printStackTrace();
-                                channel.sendMessageEmbeds(eb.build()).queue(msg -> cachedMessageId = msg.getId(), Throwable::printStackTrace);
-                            }
-                    );
-                } else {
-                    channel.sendMessageEmbeds(eb.build()).queue(msg -> cachedMessageId = msg.getId(), Throwable::printStackTrace);
+                List<FeaturedServers> fetched = fetchFeaturedServers();
+                if (!fetched.isEmpty()) {
+                    this.servers = fetched;
                 }
             } catch (Exception e) {
                 e.printStackTrace();
             }
-        }, 0, 24, TimeUnit.HOURS);
+
+            List<FeaturedServers> local = this.servers;
+            if (local.isEmpty()) return;
+
+            long day = LocalDate.now(ZoneOffset.UTC).toEpochDay();
+            FeaturedServers s = local.get((int) Math.floorMod(day, (long) local.size()));
+            String url = SERVER_PAGE_URL + s.slug();
+            String content = "🌟 **Server of the Day**\n" + url;
+
+            List<Message> previous = channel.getHistory().retrievePast(50).complete().stream()
+                    .filter(m -> m.getAuthor().getIdLong() == channel.getJDA().getSelfUser().getIdLong())
+                    .toList();
+
+            if (previous.isEmpty()) {
+                channel.sendMessage(content).setEmbeds().queue(null, Throwable::printStackTrace);
+                return;
+            }
+
+            Message current = previous.get(0);
+            previous.stream().skip(1).forEach(m -> m.delete().queue(null, Throwable::printStackTrace));
+
+            if (current.getContentRaw().equals(content) && current.getEmbeds().size() <= 1) {
+                return;
+            }
+
+            current.editMessage(content).setEmbeds().queue(null, Throwable::printStackTrace);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     @NotNull
@@ -151,11 +132,14 @@ public class StartListener extends ListenerAdapter {
         List<FeaturedServers> servers = new ArrayList<>();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject obj = arr.getJSONObject(i);
+            String slug = obj.optString("slug", "");
+            if (slug.isBlank()) continue;
             servers.add(new FeaturedServers(
                     obj.getString("name"),
-                    obj.getString("description"),
-                    obj.getString("address"),
-                    obj.getInt("port"),
+                    slug,
+                    obj.optString("description", ""),
+                    obj.optString("address", ""),
+                    obj.optInt("port", 19132),
                     obj.optString("iconUrl", null),
                     obj.optString("websiteUrl", null)
             ));

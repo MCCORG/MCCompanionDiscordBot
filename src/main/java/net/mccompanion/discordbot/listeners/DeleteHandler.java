@@ -36,17 +36,17 @@ public class DeleteHandler extends ListenerAdapter {
     @Override
     public void onMessageDelete(@NotNull MessageDeleteEvent event) {
         // Get the last 10 messages in the channel and delete any that are inline replies to the deleted message
-        MessageHistory closeMessages = MessageHistory.getHistoryAround(event.getChannel(), event.getMessageId()).limit(10).complete();
-        for (Message message : closeMessages.getRetrievedHistory()) {
-            if (message.getType() == MessageType.INLINE_REPLY
-                && message.getAuthor() == event.getJDA().getSelfUser()
-                && message.getMessageReference().getMessageId().equals(event.getMessageId())) {
-                try {
-                    message.delete().complete();
-                } catch (Exception ignored) {
-                    // If this fails then the message is already deleted
+        if (!event.isFromGuild()) return;
+        long selfId = event.getJDA().getSelfUser().getIdLong();
+        MessageHistory.getHistoryAround(event.getChannel(), event.getMessageId()).limit(10).queue(history -> {
+            for (Message message : history.getRetrievedHistory()) {
+                if (message.getType() == MessageType.INLINE_REPLY
+                        && message.getAuthor().getIdLong() == selfId
+                        && message.getMessageReference() != null
+                        && message.getMessageReference().getMessageId().equals(event.getMessageId())) {
+                    message.delete().queue(null, ignored -> { });
                 }
             }
-        }
+        }, ignored -> { });
     }
 }

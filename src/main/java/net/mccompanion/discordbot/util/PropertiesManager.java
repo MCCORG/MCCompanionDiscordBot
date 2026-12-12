@@ -45,6 +45,10 @@ public class PropertiesManager {
     /**
      * @return Bot prefix
      */
+    public static String getServerOfTheDayChannel() {
+        return properties.getProperty("sotd-channel", "1484678070030827560");
+    }
+
     public static String getPrefix() {
         return properties.getProperty("prefix");
     }

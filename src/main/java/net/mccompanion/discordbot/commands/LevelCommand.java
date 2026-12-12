@@ -30,7 +30,6 @@ import com.jagrosh.jdautilities.command.SlashCommand;
 import com.jagrosh.jdautilities.command.SlashCommandEvent;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.OptionData;
 import net.dv8tion.jda.api.utils.FileUpload;
@@ -73,11 +72,14 @@ public class LevelCommand extends SlashCommand {
     protected void execute(SlashCommandEvent event) {
         Member member = event.optMember("member", event.getMember());
 
-        // Defer to wait for us to load a response and allows for files to be uploaded
-        InteractionHook interactionHook = event.deferReply().complete();
-
-        File levelFile = handle(member);
-        interactionHook.editOriginalAttachments(FileUpload.fromData(levelFile)).queue(message -> levelFile.delete());
+        event.deferReply().queue(hook -> MCCBot.getGeneralThreadPool().execute(() -> {
+            File levelFile = handle(member);
+            if (levelFile == null) {
+                hook.editOriginal("Could not create the level card.").queue();
+                return;
+            }
+            hook.editOriginalAttachments(FileUpload.fromData(levelFile)).queue(message -> levelFile.delete());
+        }));
     }
 
     @Override
@@ -98,6 +100,10 @@ public class LevelCommand extends SlashCommand {
         }
 
         File levelFile = handle(member);
+        if (levelFile == null) {
+            MessageHelper.errorResponse(event, "Level card", "Could not create the level card.");
+            return;
+        }
         event.getMessage().replyFiles(FileUpload.fromData(levelFile)).queue(message -> levelFile.delete());
     }
 
@@ -120,7 +126,7 @@ public class LevelCommand extends SlashCommand {
             doc.getElementById("name").setTextContent(user.getName());
             doc.getElementById("xp").setTextContent(BotHelpers.coolFormat(levelInfo.getXp()));
             doc.getElementById("xpnext").setTextContent(BotHelpers.coolFormat(levelInfo.getXpForNextLevel()));
-            doc.getElementById("avatar").setAttributeNS("http://www.w3.org/1999/xlink", "href", user.getAvatarUrl().replace(".gif", ".png"));
+            doc.getElementById("avatar").setAttributeNS("http://www.w3.org/1999/xlink", "href", user.getEffectiveAvatarUrl().replace(".gif", ".png"));
 
             // Progress bar
             float progressWidth = Float.parseFloat(doc.getElementById("progressbg").getAttribute("width"));

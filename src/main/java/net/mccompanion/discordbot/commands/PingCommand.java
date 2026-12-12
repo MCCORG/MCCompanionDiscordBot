@@ -35,7 +35,7 @@ import com.nukkitx.protocol.bedrock.BedrockClient;
 import com.nukkitx.protocol.bedrock.BedrockPong;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.MessageEmbed;
-import net.dv8tion.jda.api.interactions.InteractionHook;
+import net.mccompanion.discordbot.MCCBot;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.OptionData;
 import net.mccompanion.discordbot.commands.filter.FilteredSlashCommand;
@@ -75,13 +75,12 @@ public class PingCommand extends FilteredSlashCommand {
 
     @Override
     protected void executeFiltered(SlashCommandEvent event) {
-        // Defer to wait for us to load a response and allows for files to be uploaded
-        InteractionHook interactionHook = event.deferReply().complete();
-
         String ip = event.getOption("ip").getAsString();
         Integer port = cleanPort(event.getOption("port") != null ? event.getOption("port").getAsString() : null);
 
-        interactionHook.editOriginalEmbeds(handle(ip, port)).queue();
+        event.deferReply().queue(hook -> MCCBot.getGeneralThreadPool().execute(
+                () -> hook.editOriginalEmbeds(handle(ip, port)).queue()
+        ));
     }
 
     @Override

@@ -77,7 +77,7 @@ public class LevelHandler extends ListenerAdapter {
 
         int xp = 15 + RANDOM.nextInt(11);
 
-        // Get the level
+        synchronized (LevelHandler.class) {
         LevelInfo levelInfo = MCCBot.storageManager.getLevel(event.getMember());
 
         // Increase the xp
@@ -100,7 +100,7 @@ public class LevelHandler extends ListenerAdapter {
             }
         }
 
-        // Update the level
         MCCBot.storageManager.setLevel(event.getMember(), levelInfo);
+        }
     }
 }

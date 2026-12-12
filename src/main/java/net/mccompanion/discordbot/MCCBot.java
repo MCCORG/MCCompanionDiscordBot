@@ -226,22 +226,22 @@ public class MCCBot {
             System.exit(1);
         }
 
-        // Register listeners
-        jda.addEventListener();
-
         generalThreadPool.scheduleAtFixedRate(() -> {
+            try {
+                JSONObject euMetrics = RestClient.get("https://api.mccompanion.net/api/metrics").asJSONObject();
 
-            JSONObject euMetrics = RestClient.get("https://api.mccompanion.net/api/metrics").asJSONObject();
+                int totalServers = euMetrics.getInt("totalServers");
+                int totalPlayers = euMetrics.getInt("totalCount");
 
-            int totalServers = euMetrics.getInt("totalServers");
-            int totalPlayers = euMetrics.getInt("totalCount");
-
-            jda.getPresence().setActivity(
-                    Activity.watching(
-                            BotHelpers.coolFormat(totalServers) + " servers joined, " +
-                                    BotHelpers.coolFormat(totalPlayers) + " connections made"
-                    )
-            );
+                jda.getPresence().setActivity(
+                        Activity.watching(
+                                BotHelpers.coolFormat(totalServers) + " servers joined, " +
+                                        BotHelpers.coolFormat(totalPlayers) + " connections made"
+                        )
+                );
+            } catch (Exception e) {
+                LOGGER.warn("Could not update the bot status", e);
+            }
         }, 5, 60 * 5, TimeUnit.SECONDS);
 
     }

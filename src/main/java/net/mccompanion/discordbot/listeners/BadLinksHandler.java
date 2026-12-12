@@ -57,6 +57,7 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.mccompanion.discordbot.storage.ServerSettings;
 import net.mccompanion.discordbot.util.BotColors;
 import net.mccompanion.discordbot.util.DicesCoefficient;
+import net.mccompanion.discordbot.MCCBot;
 import org.jetbrains.annotations.NotNull;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -74,15 +75,24 @@ public class BadLinksHandler extends ListenerAdapter {
 
     @Override
     public void onMessageReceived(@NotNull MessageReceivedEvent event) {
-        // Make sure we are in a guild
         if (!event.isFromGuild()) return;
 
-        // Ignore users with the manage message perms
         if (event.getMember() == null || event.getMember().hasPermission(Permission.MESSAGE_MANAGE)) {
             return;
         }
 
-        // Find URLs
+        if (!DOMAIN_PATTERN.matcher(event.getMessage().getContentRaw()).find()) return;
+
+        MCCBot.getGeneralThreadPool().execute(() -> {
+            try {
+                check(event);
+            } catch (Exception e) {
+                MCCBot.LOGGER.error("Bad link check failed", e);
+            }
+        });
+    }
+
+    private void check(MessageReceivedEvent event) {
         Matcher m = DOMAIN_PATTERN.matcher(event.getMessage().getContentRaw());
 
         List<String> checkDomains = ServerSettings.getList(event.getGuild().getIdLong(), "check-domains");
@@ -141,42 +151,49 @@ public class BadLinksHandler extends ListenerAdapter {
                 } catch (UnknownHostException ignored) { }
             }
 
-            if (!foundMatch) {
-                // Make request to https://anti-fish.bitflow.dev/check
-                JSONObject body = new JSONObject().put("message", event.getMessage().getContentRaw());
-                JSONObject response = RestClient.post("https://anti-fish.bitflow.dev/check", body).asJSONObject();
-                if (response.getBoolean("match")) {
-                    JSONArray matches = response.getJSONArray("matches");
-                    for (int i = 0; i < matches.length(); i++) {
-                        JSONObject match = matches.getJSONObject(i);
-                        if (match.getFloat("trust_rating") >= 0.5f) {
-                            foundMatch = true;
-                            domain = match.getString("domain");
-                            reason = "`anti-fish.bitflow.dev` flagged as `" + match.getString("type") + "` from `" + match.getString("source") + "` with a trust rating of " + match.getFloat("trust_rating");
-                            break;
-                        }
-                    }
-                }
-            }
-
             if (foundMatch) {
-                ServerSettings.getLogChannel(event.getGuild()).sendMessageEmbeds(new EmbedBuilder()
-                        .setAuthor(event.getAuthor().getName(), null, event.getAuthor().getAvatarUrl())
-                        .setDescription("**Link removed, sent by** " + event.getAuthor().getAsMention() + " **deleted in** " + event.getChannel().getAsMention() + "\n" + event.getMessage().getContentRaw())
-                        .addField("Block reason", reason, false)
-                        .addField("Matched domain", "`" + domain + "`", false)
-                        .setFooter("Author: " + event.getAuthor().getId() + " | Message ID: " + event.getMessageId())
-                        .setTimestamp(Instant.now())
-                        .setColor(BotColors.FAILURE.getColor())
-                        .build()).queue();
-
-                LogHandler.PURGED_MESSAGES.add(event.getMessageId());
-
-                event.getMessage().delete().queue();
-
+                remove(event, domain, reason);
                 return;
             }
         }
+
+        JSONObject body = new JSONObject().put("message", event.getMessage().getContentRaw());
+        JSONObject response;
+        try {
+            response = RestClient.post("https://anti-fish.bitflow.dev/check", body).asJSONObject();
+        } catch (Exception e) {
+            return;
+        }
+        if (!response.optBoolean("match", false)) return;
+        JSONArray matches = response.optJSONArray("matches");
+        if (matches == null) return;
+        for (int i = 0; i < matches.length(); i++) {
+            JSONObject match = matches.getJSONObject(i);
+            if (match.optFloat("trust_rating", 0f) >= 0.5f) {
+                remove(
+                        event,
+                        match.optString("domain", ""),
+                        "`anti-fish.bitflow.dev` flagged as `" + match.optString("type") + "` from `" + match.optString("source") + "` with a trust rating of " + match.optFloat("trust_rating")
+                );
+                return;
+            }
+        }
+    }
+
+    private void remove(MessageReceivedEvent event, String domain, String reason) {
+        ServerSettings.getLogChannel(event.getGuild()).sendMessageEmbeds(new EmbedBuilder()
+                .setAuthor(event.getAuthor().getName(), null, event.getAuthor().getAvatarUrl())
+                .setDescription("**Link removed, sent by** " + event.getAuthor().getAsMention() + " **deleted in** " + event.getChannel().getAsMention() + "\n" + event.getMessage().getContentRaw())
+                .addField("Block reason", reason, false)
+                .addField("Matched domain", "`" + domain + "`", false)
+                .setFooter("Author: " + event.getAuthor().getId() + " | Message ID: " + event.getMessageId())
+                .setTimestamp(Instant.now())
+                .setColor(BotColors.FAILURE.getColor())
+                .build()).queue();
+
+        LogHandler.PURGED_MESSAGES.add(event.getMessageId());
+
+        event.getMessage().delete().queue();
     }
 
     /**
