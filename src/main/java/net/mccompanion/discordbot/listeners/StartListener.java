@@ -25,9 +25,8 @@
 
 package net.mccompanion.discordbot.listeners;
 
-import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.Message;
-import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.EmbedType;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -57,7 +56,6 @@ public class StartListener extends ListenerAdapter {
 
     private static final AtomicBoolean SCHEDULE_STARTED = new AtomicBoolean(false);
 
-    private volatile String lastKey = null;
     private volatile List<FeaturedServers> servers = new ArrayList<>();
 
     @Override
@@ -98,61 +96,50 @@ public class StartListener extends ListenerAdapter {
             long day = LocalDate.now(ZoneOffset.UTC).toEpochDay();
             FeaturedServers s = local.get((int) Math.floorMod(day, (long) local.size()));
             String url = SERVER_PAGE_URL + s.slug();
-            String content = "🌟 **Server of the Day**\n" + url;
-            MessageEmbed embed = embed(s, url);
-            String key = content + "|" + embed.getColorRaw() + "|" + embed.getFields();
+            String content = "🌟 **Server of the Day**\n" + status(s) + "\n" + url;
 
             List<Message> previous = channel.getHistory().retrievePast(50).complete().stream()
                     .filter(m -> m.getAuthor().getIdLong() == channel.getJDA().getSelfUser().getIdLong())
                     .toList();
 
             if (previous.isEmpty()) {
-                channel.sendMessage(content).setEmbeds(embed).queue(m -> lastKey = key, Throwable::printStackTrace);
+                channel.sendMessage(content).setEmbeds().queue(null, Throwable::printStackTrace);
                 return;
             }
 
             Message current = previous.get(0);
             previous.stream().skip(1).forEach(m -> m.delete().queue(null, Throwable::printStackTrace));
 
-            if (key.equals(lastKey) && current.getContentRaw().equals(content)) {
+            if (current.getContentRaw().equals(content) && !hasBotEmbed(current)) {
                 return;
             }
 
-            current.editMessage(content).setEmbeds(embed).queue(m -> lastKey = key, Throwable::printStackTrace);
+            current.editMessage(content).setEmbeds().queue(null, Throwable::printStackTrace);
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    private static MessageEmbed embed(FeaturedServers s, String url) {
+    private static boolean hasBotEmbed(Message message) {
+        return message.getEmbeds().stream().anyMatch(e -> e.getType() == EmbedType.RICH);
+    }
+
+    private static String status(FeaturedServers s) {
         String address = s.address() + (s.port() != null && s.port() != 19132 ? ":" + s.port() : "");
-        EmbedBuilder eb = new EmbedBuilder()
-                .setAuthor("Server of the Day", url)
-                .setTitle(s.name(), url)
-                .addField("Address", "`" + address + "`", false)
-                .setFooter("Live status · updates every 5 minutes");
-        if (s.iconUrl() != null && !s.iconUrl().isBlank()) {
-            eb.setThumbnail(s.iconUrl());
-        }
         try {
             String query = "?host=" + URLEncoder.encode(s.address(), StandardCharsets.UTF_8)
                     + (s.port() != null ? "&port=" + s.port() : "");
             JSONObject body = RestClient.get(STATUS_URL + query).asJSONObject();
-            boolean online = body.optBoolean("online", false);
-            eb.setColor(online ? 0x2ECC71 : 0xE74C3C);
-            eb.addField("Status", online ? "🟢 Online" : "🔴 Offline", true);
-            if (online && !body.isNull("players")) {
-                eb.addField("Players", body.getInt("players")
-                        + (body.isNull("maxPlayers") ? "" : " / " + body.getInt("maxPlayers")), true);
+            if (!body.optBoolean("online", false)) {
+                return "🔴 Offline · `" + address + "`";
             }
-            if (online && !body.isNull("version")) {
-                eb.addField("Version", body.optString("version"), true);
-            }
+            String players = body.isNull("players") ? "" : " · **" + body.getInt("players")
+                    + (body.isNull("maxPlayers") ? "" : "/" + body.getInt("maxPlayers")) + "** players";
+            String version = body.isNull("version") ? "" : " · " + body.optString("version");
+            return "🟢 Online" + players + version + " · `" + address + "`";
         } catch (Exception e) {
-            eb.setColor(0x95A5A6);
-            eb.addField("Status", "Unknown", true);
+            return "`" + address + "`";
         }
-        return eb.build();
     }
 
     @NotNull
@@ -170,6 +157,7 @@ public class StartListener extends ListenerAdapter {
                     obj.optString("address", ""),
                     obj.optInt("port", 19132),
                     obj.optString("iconUrl", null),
+                    obj.optString("bannerUrl", null),
                     obj.optString("websiteUrl", null)
             ));
         }

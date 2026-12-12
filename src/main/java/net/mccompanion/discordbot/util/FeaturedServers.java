@@ -32,5 +32,6 @@ public record FeaturedServers(
         String address,
         Integer port,
         String iconUrl,
+        String bannerUrl,
         String websiteUrl
 ) {}
