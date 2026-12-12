@@ -25,7 +25,9 @@
 
 package net.mccompanion.discordbot.listeners;
 
+import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -37,6 +39,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import pw.chew.chewbotcca.util.RestClient;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -48,10 +52,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class StartListener extends ListenerAdapter {
     public static final String FEATURED_SERVERS_URL =
             "https://api.mccompanion.net/api/featured-servers";
+    public static final String STATUS_URL = "https://api.mccompanion.net/api/servers/status";
     public static final String SERVER_PAGE_URL = "https://mccompanion.net/servers/";
 
     private static final AtomicBoolean SCHEDULE_STARTED = new AtomicBoolean(false);
 
+    private volatile String lastKey = null;
     private volatile List<FeaturedServers> servers = new ArrayList<>();
 
     @Override
@@ -72,17 +78,7 @@ public class StartListener extends ListenerAdapter {
             return;
         }
 
-        long now = System.currentTimeMillis();
-        long nextMidnight = LocalDate.now(ZoneOffset.UTC).plusDays(1)
-                .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
-
-        executor.execute(() -> post(channel));
-        executor.scheduleAtFixedRate(
-                () -> post(channel),
-                nextMidnight - now,
-                TimeUnit.DAYS.toMillis(1),
-                TimeUnit.MILLISECONDS
-        );
+        executor.scheduleAtFixedRate(() -> post(channel), 0, 5, TimeUnit.MINUTES);
     }
 
     private void post(TextChannel channel) {
@@ -103,27 +99,60 @@ public class StartListener extends ListenerAdapter {
             FeaturedServers s = local.get((int) Math.floorMod(day, (long) local.size()));
             String url = SERVER_PAGE_URL + s.slug();
             String content = "🌟 **Server of the Day**\n" + url;
+            MessageEmbed embed = embed(s, url);
+            String key = content + "|" + embed.getColorRaw() + "|" + embed.getFields();
 
             List<Message> previous = channel.getHistory().retrievePast(50).complete().stream()
                     .filter(m -> m.getAuthor().getIdLong() == channel.getJDA().getSelfUser().getIdLong())
                     .toList();
 
             if (previous.isEmpty()) {
-                channel.sendMessage(content).setEmbeds().queue(null, Throwable::printStackTrace);
+                channel.sendMessage(content).setEmbeds(embed).queue(m -> lastKey = key, Throwable::printStackTrace);
                 return;
             }
 
             Message current = previous.get(0);
             previous.stream().skip(1).forEach(m -> m.delete().queue(null, Throwable::printStackTrace));
 
-            if (current.getContentRaw().equals(content) && current.getEmbeds().size() <= 1) {
+            if (key.equals(lastKey) && current.getContentRaw().equals(content)) {
                 return;
             }
 
-            current.editMessage(content).setEmbeds().queue(null, Throwable::printStackTrace);
+            current.editMessage(content).setEmbeds(embed).queue(m -> lastKey = key, Throwable::printStackTrace);
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    private static MessageEmbed embed(FeaturedServers s, String url) {
+        String address = s.address() + (s.port() != null && s.port() != 19132 ? ":" + s.port() : "");
+        EmbedBuilder eb = new EmbedBuilder()
+                .setAuthor("Server of the Day", url)
+                .setTitle(s.name(), url)
+                .addField("Address", "`" + address + "`", false)
+                .setFooter("Live status · updates every 5 minutes");
+        if (s.iconUrl() != null && !s.iconUrl().isBlank()) {
+            eb.setThumbnail(s.iconUrl());
+        }
+        try {
+            String query = "?host=" + URLEncoder.encode(s.address(), StandardCharsets.UTF_8)
+                    + (s.port() != null ? "&port=" + s.port() : "");
+            JSONObject body = RestClient.get(STATUS_URL + query).asJSONObject();
+            boolean online = body.optBoolean("online", false);
+            eb.setColor(online ? 0x2ECC71 : 0xE74C3C);
+            eb.addField("Status", online ? "🟢 Online" : "🔴 Offline", true);
+            if (online && !body.isNull("players")) {
+                eb.addField("Players", body.getInt("players")
+                        + (body.isNull("maxPlayers") ? "" : " / " + body.getInt("maxPlayers")), true);
+            }
+            if (online && !body.isNull("version")) {
+                eb.addField("Version", body.optString("version"), true);
+            }
+        } catch (Exception e) {
+            eb.setColor(0x95A5A6);
+            eb.addField("Status", "Unknown", true);
+        }
+        return eb.build();
     }
 
     @NotNull
