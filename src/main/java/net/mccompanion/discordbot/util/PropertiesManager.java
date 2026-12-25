@@ -89,10 +89,9 @@ public class PropertiesManager {
     }
 
     /**
-     * @return Path to the Tesseract tessdata folder, or null if OCR is not set up
+     * @return Ocr path
      */
-    public static String getOCRPath() {
-        return properties.getProperty("ocr-path");
+    public static String getOCRPath() { return properties.getProperty("ocr-path");
     }
 
 }
