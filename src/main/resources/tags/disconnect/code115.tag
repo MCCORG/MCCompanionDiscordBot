@@ -11,6 +11,4 @@ ProtocolConstant: `CONN_CLIENT_SIGNALING_ERROR`
 
 With the Bedrock 26.70 update, consoles can no longer connect to HTTP signaling servers.
 
-This has to be fixed on the server you are joining, not in MCCompanion. Please contact the server's owner or try a different server.
-
-If you own the server, set up HTTPS for signaling (or ask your hosting provider how), then check it with our [NetherNet test](https://mccompanion.net/nethernet-test).
+MCCompanion has an HTTPS proxy that solves this issue, so you can still join these servers from your console. Just join the server through MCCompanion.
