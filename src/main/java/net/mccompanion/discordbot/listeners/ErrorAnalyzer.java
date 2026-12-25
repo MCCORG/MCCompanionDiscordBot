@@ -246,7 +246,9 @@ public class ErrorAnalyzer extends ListenerAdapter {
         ITesseract tesseract = new Tesseract();
         tesseract.setDatapath(PropertiesManager.getOCRPath().trim());
         // Bring screenshots to a similar size, needed for iOS
-        return tesseract.doOCR(Scalr.resize(image, Scalr.Method.BALANCED, 2000, 1400));
+        String text = tesseract.doOCR(Scalr.resize(image, Scalr.Method.BALANCED, 2000, 1400));
+        // Remove double quotes, OCR can read them as curly ones
+        return text.replaceAll("[\"\u201C\u201D]", "");
     }
 
     /**
