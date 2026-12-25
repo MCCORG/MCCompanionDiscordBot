@@ -66,6 +66,9 @@ dependencies {
     // Reading RSS feeds
     implementation libs.rome
 
+    // Image processing and OCR
+    implementation libs.bundles.ocr
+
 }
 
 jar {

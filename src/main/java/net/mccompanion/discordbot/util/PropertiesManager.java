@@ -88,4 +88,11 @@ public class PropertiesManager {
         return properties.getProperty("db-pass");
     }
 
+    /**
+     * @return Path to the Tesseract tessdata folder, or null if OCR is not set up
+     */
+    public static String getOCRPath() {
+        return properties.getProperty("ocr-path");
+    }
+
 }
