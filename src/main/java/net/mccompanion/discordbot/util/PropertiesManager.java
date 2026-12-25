@@ -88,4 +88,10 @@ public class PropertiesManager {
         return properties.getProperty("db-pass");
     }
 
+    /**
+     * @return Ocr path
+     */
+    public static String getOCRPath() { return properties.getProperty("ocr-path");
+    }
+
 }

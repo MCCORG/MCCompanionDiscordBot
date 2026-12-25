@@ -6,3 +6,4 @@ db-database: bot
 db-user: root
 db-pass:
 sotd-channel: 1484678070030827560
+ocr-path: /usr/share/tesseract-ocr/5/tessdata
