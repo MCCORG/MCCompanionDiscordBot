@@ -32,6 +32,7 @@ repositories {
 }
 
 dependencies {
+    implementation platform("io.netty:netty-bom:4.1.137.Final")
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.launcher
 
