@@ -2,7 +2,6 @@ name: image
 
 on:
   push:
-    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -18,34 +17,62 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      PUBLISH: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+
+      - name: No secrets in the code
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f dir /repo --redact --no-banner --exit-code 1
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Build
+      - name: Compile and test
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon jar
+          ./gradlew --no-daemon build
           cp build/libs/MCCompanionBot.jar app.jar
 
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          load: true
+          push: false
+          tags: candidate
+
+      - name: The image starts
+        run: |
+          timeout 120 docker run --rm --network none --cap-drop ALL --entrypoint java candidate --dry-run -jar /app/app.jar
+
+      - name: No known critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: candidate
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
       - name: Log in to GHCR
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
-          push: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          push: true
           tags: |
             ghcr.io/mccorg/mccbot:${{ github.sha }}
             ghcr.io/mccorg/mccbot:latest
