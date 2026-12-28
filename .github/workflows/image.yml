@@ -42,5 +42,7 @@ jobs:
         with:
           context: .
           push: ${{ github.event_name != 'pull_request' }}
-          tags: ghcr.io/mccorg/mccbot:${{ github.sha }}
+          tags: |
+            ghcr.io/mccorg/mccbot:${{ github.sha }}
+            ghcr.io/mccorg/mccbot:latest
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
